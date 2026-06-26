@@ -254,6 +254,13 @@ def view_cmd(
                     typer.echo(f"Run not found: {e}", err=True)
                 raise Exit(EXIT_NOT_FOUND)
 
+        if host not in ("127.0.0.1", "localhost", "::1") and not json_out:
+            typer.echo(
+                f"WARNING: binding to {host} — the viewer has no authentication; "
+                "anyone on the network can read, rename, or delete runs.",
+                err=True,
+            )
+
         url = f"http://{host}:{port}/" + (f"?run_id={run_id}" if run_id else "")
         if json_out:
             out = {

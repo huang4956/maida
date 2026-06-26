@@ -9,6 +9,7 @@ and GET / with static index.html.
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -35,9 +36,28 @@ def _validated_trace_id(trace_id: str) -> str:
         raise HTTPException(status_code=400, detail="invalid trace_id")
 
 
+_LOCALHOST_ORIGINS = [
+    "http://localhost",
+    "http://127.0.0.1",
+    "http://[::1]",
+]
+
+
+def _localhost_origin_regex() -> str:
+    """Match localhost origins on any port."""
+    return r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Maida Viewer")
     app.state.config = load_config()
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=_localhost_origin_regex(),
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["*"],
+    )
 
     class RenameRunRequest(BaseModel):
         run_name: str
