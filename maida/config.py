@@ -1,5 +1,6 @@
 """Configuration for Maida: redaction, loop detection, guardrails, and data directory."""
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,8 @@ from typing import Any
 
 from maida.guardrails import GuardrailParams
 from maida.constants import LOCAL_DIR_NAME
+
+logger = logging.getLogger(__name__)
 
 try:
     import yaml
@@ -56,6 +59,9 @@ def _load_yaml(path: Path) -> dict[str, Any]:
             data = yaml.safe_load(f)
         return data if isinstance(data, dict) else {}
     except Exception:
+        logger.warning(
+            "Failed to load config file %s; using defaults", path, exc_info=True
+        )
         return {}
 
 
@@ -103,35 +109,50 @@ def _guardrails_from_dict(data: dict[str, Any] | None) -> GuardrailParams:
             2, int(data.get("stop_on_loop_min_repetitions", 3))
         )
     except (TypeError, ValueError):
-        pass
+        logger.debug(
+            "Invalid stop_on_loop_min_repetitions value %r; using default",
+            data.get("stop_on_loop_min_repetitions"),
+        )
     max_llm_calls = None
     try:
         v = data.get("max_llm_calls")
         if v is not None:
             max_llm_calls = max(0, int(v))
     except (TypeError, ValueError):
-        pass
+        logger.debug(
+            "Invalid max_llm_calls value %r; using default",
+            data.get("max_llm_calls"),
+        )
     max_tool_calls = None
     try:
         v = data.get("max_tool_calls")
         if v is not None:
             max_tool_calls = max(0, int(v))
     except (TypeError, ValueError):
-        pass
+        logger.debug(
+            "Invalid max_tool_calls value %r; using default",
+            data.get("max_tool_calls"),
+        )
     max_events = None
     try:
         v = data.get("max_events")
         if v is not None:
             max_events = max(0, int(v))
     except (TypeError, ValueError):
-        pass
+        logger.debug(
+            "Invalid max_events value %r; using default",
+            data.get("max_events"),
+        )
     max_duration_s = None
     try:
         v = data.get("max_duration_s")
         if v is not None:
             max_duration_s = max(0.0, float(v))
     except (TypeError, ValueError):
-        pass
+        logger.debug(
+            "Invalid max_duration_s value %r; using default",
+            data.get("max_duration_s"),
+        )
     return GuardrailParams(
         stop_on_loop=stop_on_loop,
         stop_on_loop_min_repetitions=stop_on_loop_min_repetitions,
@@ -166,7 +187,10 @@ def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
                 max_duration_s=params.max_duration_s,
             )
         except ValueError:
-            pass
+            logger.debug(
+                "Invalid MAIDA_STOP_ON_LOOP_MIN_REPETITIONS env value %r; ignoring",
+                os.environ.get("MAIDA_STOP_ON_LOOP_MIN_REPETITIONS"),
+            )
     if "MAIDA_MAX_LLM_CALLS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_LLM_CALLS"]))
@@ -179,7 +203,10 @@ def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
                 max_duration_s=params.max_duration_s,
             )
         except ValueError:
-            pass
+            logger.debug(
+                "Invalid MAIDA_MAX_LLM_CALLS env value %r; ignoring",
+                os.environ.get("MAIDA_MAX_LLM_CALLS"),
+            )
     if "MAIDA_MAX_TOOL_CALLS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_TOOL_CALLS"]))
@@ -192,7 +219,10 @@ def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
                 max_duration_s=params.max_duration_s,
             )
         except ValueError:
-            pass
+            logger.debug(
+                "Invalid MAIDA_MAX_TOOL_CALLS env value %r; ignoring",
+                os.environ.get("MAIDA_MAX_TOOL_CALLS"),
+            )
     if "MAIDA_MAX_EVENTS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_EVENTS"]))
@@ -205,7 +235,10 @@ def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
                 max_duration_s=params.max_duration_s,
             )
         except ValueError:
-            pass
+            logger.debug(
+                "Invalid MAIDA_MAX_EVENTS env value %r; ignoring",
+                os.environ.get("MAIDA_MAX_EVENTS"),
+            )
     if "MAIDA_MAX_DURATION_S" in os.environ:
         try:
             n = max(0.0, float(os.environ["MAIDA_MAX_DURATION_S"]))
@@ -218,7 +251,10 @@ def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
                 max_duration_s=n,
             )
         except ValueError:
-            pass
+            logger.debug(
+                "Invalid MAIDA_MAX_DURATION_S env value %r; ignoring",
+                os.environ.get("MAIDA_MAX_DURATION_S"),
+            )
     return params
 
 
