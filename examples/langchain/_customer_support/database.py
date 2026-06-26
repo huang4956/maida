@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import sqlite3
 
@@ -8,6 +9,8 @@ import requests
 import logging
 
 logger = logging.getLogger(__name__)
+
+_SAFE_TABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 # DB and backup live in this package dir so we can gitignore them
 _DATA_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +50,9 @@ def update_dates(file, backup_file: str | None = None):
     ).name.tolist()
     tdf = {}
     for t in tables:
-        tdf[t] = pd.read_sql(f"SELECT * from {t}", conn)
+        if not _SAFE_TABLE_NAME_RE.match(t):
+            raise ValueError(f"unexpected table name: {t!r}")
+        tdf[t] = pd.read_sql(f"SELECT * from [{t}]", conn)
 
     example_time = pd.to_datetime(
         tdf["flights"]["actual_departure"].replace("\\N", pd.NaT)
