@@ -6,8 +6,11 @@ invokes them at RUN_START and in the finally block (with exception info).
 No plugin discovery or auto-loading; registration is explicit on integration import.
 """
 
+import logging
 from types import TracebackType
 from typing import Callable
+
+logger = logging.getLogger(__name__)
 
 # Callbacks: run_enter() takes no args; run_exit(run_id, exc_type, exc_value, traceback).
 _run_enter_callbacks: list[Callable[[], None]] = []
@@ -52,7 +55,7 @@ def _invoke_run_enter() -> None:
         try:
             cb()
         except Exception:
-            pass
+            logger.debug("run_enter callback %r failed", cb, exc_info=True)
 
 
 def _invoke_run_exit(
@@ -66,7 +69,12 @@ def _invoke_run_exit(
         try:
             cb(run_id, exc_type, exc_value, traceback)
         except Exception:
-            pass
+            logger.debug(
+                "run_exit callback %r failed (run_id=%s)",
+                cb,
+                run_id,
+                exc_info=True,
+            )
 
 
 def _clear_test_run_lifecycle_registry() -> None:

@@ -8,6 +8,7 @@ Hook ordering caveat: CrewAI runs hooks in registration order. If another before
 and blocks execution, our before-hook may never run for that call, so we cannot capture it.
 """
 
+import logging
 import time
 import traceback
 from types import TracebackType
@@ -17,6 +18,8 @@ from maida._integration_utils import register_run_enter, register_run_exit
 from maida._tracing._context import _ensure_run
 from maida.integrations._error import MissingOptionalDependencyError
 from maida.tracing import record_llm_call, record_tool_call
+
+logger = logging.getLogger(__name__)
 
 try:
     from crewai.hooks import (
@@ -120,7 +123,7 @@ def _crewai_meta_llm(context: Any) -> dict[str, Any]:
         if hasattr(context, "crew") and context.crew is not None:
             meta.setdefault("crewai", {})["crew_id"] = id(context.crew)
     except Exception:
-        pass
+        logger.debug("Error extracting CrewAI LLM metadata", exc_info=True)
     return meta
 
 
@@ -141,7 +144,7 @@ def _crewai_meta_tool(context: Any) -> dict[str, Any]:
         ):
             meta["task_desc"] = context.task.description
     except Exception:
-        pass
+        logger.debug("Error extracting CrewAI tool metadata", exc_info=True)
     return meta
 
 
@@ -188,6 +191,7 @@ def _before_llm_call(context: Any) -> bool | None:
         _llm_stack.setdefault(key_base, []).append(key)
         return None
     except Exception:
+        logger.debug("CrewAI before_llm_call hook failed", exc_info=True)
         return None
 
 
@@ -230,6 +234,7 @@ def _after_llm_call(context: Any) -> str | None:
         )
         return None
     except Exception:
+        logger.debug("CrewAI after_llm_call hook failed", exc_info=True)
         return None
 
 
@@ -251,6 +256,7 @@ def _before_tool_call(context: Any) -> bool | None:
         }
         return None
     except Exception:
+        logger.debug("CrewAI before_tool_call hook failed", exc_info=True)
         return None
 
 
@@ -285,6 +291,7 @@ def _after_tool_call(context: Any) -> str | None:
         )
         return None
     except Exception:
+        logger.debug("CrewAI after_tool_call hook failed", exc_info=True)
         return None
 
 
@@ -358,7 +365,9 @@ def _flush_pending_for_run(
             if k[0] == run_id:
                 del _tool_next_seq[k]
     except Exception:
-        pass
+        logger.debug(
+            "Error flushing pending CrewAI calls for run %s", run_id, exc_info=True
+        )
 
 
 def _on_run_enter() -> None:
@@ -366,7 +375,7 @@ def _on_run_enter() -> None:
     try:
         _ensure_crewai_hooks_registered()
     except Exception:
-        pass
+        logger.debug("Failed to register CrewAI hooks", exc_info=True)
 
 
 def _on_run_exit(
@@ -379,7 +388,7 @@ def _on_run_exit(
     try:
         _flush_pending_for_run(run_id, exc_type, exc_value, tb)
     except Exception:
-        pass
+        logger.debug("Error in CrewAI run_exit for run %s", run_id, exc_info=True)
 
 
 # Activate on import: register with core lifecycle (register-on-import, Option C).

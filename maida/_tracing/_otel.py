@@ -9,6 +9,7 @@ Provides:
 """
 
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timezone
@@ -26,6 +27,8 @@ from opentelemetry.sdk.trace.export import (
 
 from maida._tracing._redact import _redact_and_truncate
 from maida.config import MaidaConfig, load_config
+
+logger = logging.getLogger(__name__)
 
 _MAIDA_TRACER_NAME = "maida"
 _MAIDA_TRACER_VERSION = "0.1.0"
@@ -253,6 +256,7 @@ class MaidaLocalSpanExporter(SpanExporter):
                     self._ensure_running_meta(run_dir, span_dict)
             return SpanExportResult.SUCCESS
         except Exception:
+            logger.warning("Failed to export spans to local storage", exc_info=True)
             return SpanExportResult.FAILURE
 
     def _write_meta(self, meta_path: Path, meta: dict[str, Any]) -> None:
@@ -346,7 +350,12 @@ def _setup_otel() -> None:
                 otlp_exporter = OTLPSpanExporter(endpoint=otlp_endpoint)
                 provider.add_span_processor(SimpleSpanProcessor(otlp_exporter))
             except Exception:
-                pass
+                logger.warning(
+                    "Failed to initialize OTLP exporter for endpoint %r; "
+                    "spans will only be exported locally",
+                    otlp_endpoint,
+                    exc_info=True,
+                )
 
         _tracer_provider = provider
         _tracer = cast(
@@ -369,7 +378,7 @@ def _shutdown_otel() -> None:
             try:
                 _tracer_provider.shutdown()
             except Exception:
-                pass
+                logger.debug("Error shutting down tracer provider", exc_info=True)
             _tracer_provider = None
             _tracer = None
     try:
@@ -378,7 +387,7 @@ def _shutdown_otel() -> None:
         _ot_trace._TRACER_PROVIDER = None  # type: ignore[attr-defined]
         _ot_trace._TRACER_PROVIDER_SET_ONCE._done = False  # type: ignore[attr-defined]
     except Exception:
-        pass
+        logger.debug("Error resetting global tracer provider state", exc_info=True)
 
 
 def has_active_run() -> bool:

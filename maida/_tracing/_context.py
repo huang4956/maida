@@ -9,6 +9,7 @@ the legacy custom event system.
 """
 
 import atexit
+import logging
 import os
 import sys
 from contextvars import ContextVar
@@ -23,6 +24,8 @@ from maida.constants import default_counts
 from maida.events import utc_now_iso_ms_z
 from maida.guardrails import GuardrailParams, check_after_event
 from maida._tracing._redact import _redact_and_truncate, _redact_argv
+
+logger = logging.getLogger(__name__)
 
 _run_id_var: ContextVar[str | None] = ContextVar("maida_run_id", default=None)
 _counts_var: ContextVar[dict | None] = ContextVar("maida_counts", default=None)
@@ -132,7 +135,7 @@ def _finalize_implicit_run() -> None:
 
             _ot_context.detach(_implicit_otel_token)
     except Exception:
-        pass
+        logger.debug("Error finalizing implicit run", exc_info=True)
     finally:
         _implicit_root_span = None
         _implicit_otel_token = None
