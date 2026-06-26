@@ -4,10 +4,10 @@ Run guardrails: pure check logic after each event.
 No I/O, no network. Used by the tracing layer to abort runs when limits are exceeded.
 """
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
 from typing import Any
 
+from maida._utils import parse_iso_z_strict
 from maida.events import utc_now_iso_ms_z
 from maida.exceptions import GuardrailExceeded, LoopAbort
 
@@ -26,36 +26,19 @@ class GuardrailParams:
 
 def merge_guardrail_params(base: GuardrailParams, **overrides: Any) -> GuardrailParams:
     """Return a new GuardrailParams with overrides applied. Only keys present in overrides are used."""
-    out = GuardrailParams(
-        stop_on_loop=base.stop_on_loop,
-        stop_on_loop_min_repetitions=base.stop_on_loop_min_repetitions,
-        max_llm_calls=base.max_llm_calls,
-        max_tool_calls=base.max_tool_calls,
-        max_events=base.max_events,
-        max_duration_s=base.max_duration_s,
-    )
+    out = replace(base)
     if "stop_on_loop" in overrides:
-        out = GuardrailParams(
-            stop_on_loop=bool(overrides["stop_on_loop"]),
-            stop_on_loop_min_repetitions=out.stop_on_loop_min_repetitions,
-            max_llm_calls=out.max_llm_calls,
-            max_tool_calls=out.max_tool_calls,
-            max_events=out.max_events,
-            max_duration_s=out.max_duration_s,
-        )
+        out = replace(out, stop_on_loop=bool(overrides["stop_on_loop"]))
     if (
         "stop_on_loop_min_repetitions" in overrides
         and overrides["stop_on_loop_min_repetitions"] is not None
     ):
-        n = overrides["stop_on_loop_min_repetitions"]
         try:
-            out = GuardrailParams(
-                stop_on_loop=out.stop_on_loop,
-                stop_on_loop_min_repetitions=max(2, int(n)),
-                max_llm_calls=out.max_llm_calls,
-                max_tool_calls=out.max_tool_calls,
-                max_events=out.max_events,
-                max_duration_s=out.max_duration_s,
+            out = replace(
+                out,
+                stop_on_loop_min_repetitions=max(
+                    2, int(overrides["stop_on_loop_min_repetitions"])
+                ),
             )
         except (TypeError, ValueError):
             pass
@@ -63,64 +46,30 @@ def merge_guardrail_params(base: GuardrailParams, **overrides: Any) -> Guardrail
         try:
             n = int(overrides["max_llm_calls"])
             if n >= 0:
-                out = GuardrailParams(
-                    stop_on_loop=out.stop_on_loop,
-                    stop_on_loop_min_repetitions=out.stop_on_loop_min_repetitions,
-                    max_llm_calls=n,
-                    max_tool_calls=out.max_tool_calls,
-                    max_events=out.max_events,
-                    max_duration_s=out.max_duration_s,
-                )
+                out = replace(out, max_llm_calls=n)
         except (TypeError, ValueError):
             pass
     if "max_tool_calls" in overrides and overrides["max_tool_calls"] is not None:
         try:
             n = int(overrides["max_tool_calls"])
             if n >= 0:
-                out = GuardrailParams(
-                    stop_on_loop=out.stop_on_loop,
-                    stop_on_loop_min_repetitions=out.stop_on_loop_min_repetitions,
-                    max_llm_calls=out.max_llm_calls,
-                    max_tool_calls=n,
-                    max_events=out.max_events,
-                    max_duration_s=out.max_duration_s,
-                )
+                out = replace(out, max_tool_calls=n)
         except (TypeError, ValueError):
             pass
     if "max_events" in overrides and overrides["max_events"] is not None:
         try:
             n = int(overrides["max_events"])
             if n >= 0:
-                out = GuardrailParams(
-                    stop_on_loop=out.stop_on_loop,
-                    stop_on_loop_min_repetitions=out.stop_on_loop_min_repetitions,
-                    max_llm_calls=out.max_llm_calls,
-                    max_tool_calls=out.max_tool_calls,
-                    max_events=n,
-                    max_duration_s=out.max_duration_s,
-                )
+                out = replace(out, max_events=n)
         except (TypeError, ValueError):
             pass
     if "max_duration_s" in overrides and overrides["max_duration_s"] is not None:
         try:
             n = max(0.0, float(overrides["max_duration_s"]))
-            out = GuardrailParams(
-                stop_on_loop=out.stop_on_loop,
-                stop_on_loop_min_repetitions=out.stop_on_loop_min_repetitions,
-                max_llm_calls=out.max_llm_calls,
-                max_tool_calls=out.max_tool_calls,
-                max_events=out.max_events,
-                max_duration_s=n,
-            )
+            out = replace(out, max_duration_s=n)
         except (TypeError, ValueError):
             pass
     return out
-
-
-def _parse_iso_z(ts: str) -> datetime:
-    """Parse ISO8601 UTC timestamp with Z suffix."""
-    normalized = ts.replace("Z", "+00:00")
-    return datetime.fromisoformat(normalized)
 
 
 def check_after_event(
@@ -198,8 +147,8 @@ def check_after_event(
     if params.max_duration_s is not None:
         now_str = now_iso if now_iso is not None else utc_now_iso_ms_z()
         try:
-            start_dt = _parse_iso_z(started_at_iso)
-            end_dt = _parse_iso_z(now_str)
+            start_dt = parse_iso_z_strict(started_at_iso)
+            end_dt = parse_iso_z_strict(now_str)
             elapsed_s = (end_dt - start_dt).total_seconds()
         except (ValueError, TypeError):
             elapsed_s = 0.0

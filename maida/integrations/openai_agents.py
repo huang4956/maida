@@ -22,6 +22,7 @@ from typing import Any
 
 from maida import has_active_run, record_llm_call, record_tool_call
 from maida.exceptions import GuardrailExceeded, _MaidaAbortSignal
+from maida.integrations._abort import GuardrailAbortMixin
 from maida.integrations._error import MissingOptionalDependencyError
 
 try:
@@ -91,7 +92,7 @@ def _base_meta(span: Any, span_type: str) -> dict[str, Any]:
     return {"framework": "openai_agents", "openai_agents": openai_meta}
 
 
-class OpenAIAgentsTracingProcessor(TracingProcessor):
+class OpenAIAgentsTracingProcessor(GuardrailAbortMixin, TracingProcessor):
     """Translate completed OpenAI Agents spans into Maida recorders.
 
     When a guardrail fires, the processor raises ``_MaidaAbortSignal``
@@ -104,23 +105,6 @@ class OpenAIAgentsTracingProcessor(TracingProcessor):
     ``abort_exception`` so callers can check ``raise_if_aborted()`` after
     ``Runner.run()`` if needed.
     """
-
-    def __init__(self) -> None:
-        self._abort_exception: GuardrailExceeded | None = None
-
-    @property
-    def abort_exception(self) -> GuardrailExceeded | None:
-        """The guardrail exception if one fired during the last run, or None."""
-        return self._abort_exception
-
-    def raise_if_aborted(self) -> None:
-        """Re-raise the guardrail exception if one was captured during the last run."""
-        if self._abort_exception is not None:
-            raise self._abort_exception
-
-    def reset(self) -> None:
-        """Clear abort state so the processor can be reused for a new run."""
-        self._abort_exception = None
 
     def on_trace_start(self, trace: Any) -> None:
         self._abort_exception = None
