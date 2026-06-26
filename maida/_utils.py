@@ -1,12 +1,38 @@
 import sys
 import warnings
 import functools
+from datetime import datetime
 from types import MethodType
 import inspect
 
 __all__ = [
     "deprecated",
+    "parse_iso_z",
+    "parse_iso_z_strict",
 ]
+
+
+def parse_iso_z(s: object) -> datetime | None:
+    """Parse ISO8601 UTC timestamp with optional trailing Z.
+
+    Returns None for empty, non-string, or unparseable values.
+    """
+    if not s or not isinstance(s, str):
+        return None
+    s = s.strip()
+    if not s:
+        return None
+    try:
+        normalized = s.replace("Z", "+00:00")
+        return datetime.fromisoformat(normalized)
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_iso_z_strict(ts: str) -> datetime:
+    """Parse ISO8601 UTC timestamp with Z suffix. Raises on invalid input."""
+    normalized = ts.replace("Z", "+00:00")
+    return datetime.fromisoformat(normalized)
 
 
 _PY_VERSION = (sys.version_info.major, sys.version_info.minor, sys.version_info.micro)

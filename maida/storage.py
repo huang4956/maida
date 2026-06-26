@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from maida._utils import parse_iso_z
 from maida.config import MaidaConfig
 from maida.constants import SPEC_VERSION, default_counts
 from maida.events import spans_to_events, utc_now_iso_ms_z
@@ -162,14 +163,10 @@ def list_runs(limit: int, config: MaidaConfig) -> list[dict]:
         except (json.JSONDecodeError, OSError):
             continue
         started_str = meta.get("started_at")
-        started_dt = _parse_iso_z(started_str) if started_str else None
+        started_dt = parse_iso_z(started_str) if started_str else None
         candidates.append((started_dt, meta))
 
-    def sort_key(item: tuple[datetime | None, dict]) -> tuple[bool, datetime]:
-        dt, _ = item
-        return (dt is None, dt or datetime.min.replace(tzinfo=timezone.utc))
-
-    candidates.sort(key=sort_key, reverse=True)
+    candidates.sort(key=_dt_sort_key, reverse=True)
     return [meta for _, meta in candidates[:limit]]
 
 
@@ -189,28 +186,57 @@ def load_run_meta(trace_id: str, config: MaidaConfig) -> dict:
         return json.load(f)
 
 
-def load_spans(trace_id: str, config: MaidaConfig) -> list[dict]:
-    """Read spans.jsonl for the trace and return a list of span dicts."""
-    path = _spans_path(trace_id, config)
-    if not path.is_file():
-        return []
-    spans: list[dict] = []
+def _read_jsonl_lenient(path: Path, context: str) -> list[dict]:
+    """Read a JSONL file, skipping lines that fail to parse (with warnings)."""
+    items: list[dict] = []
     with open(path, "r", encoding="utf-8") as f:
         for line_no, line in enumerate(f, start=1):
             line = line.strip()
             if not line:
                 continue
             try:
-                spans.append(json.loads(line))
+                items.append(json.loads(line))
             except json.JSONDecodeError as e:
                 logger.warning(
-                    "load_spans: skipping corrupt JSONL line trace_id=%s line=%s: %s",
-                    trace_id,
+                    "%s: skipping corrupt JSONL line=%s: %s",
+                    context,
                     line_no,
                     e,
                 )
                 continue
-    return spans
+    return items
+
+
+def _read_jsonl_strict(
+    path: Path, run_id: str, file_label: str, error_cls: type[Exception]
+) -> list[dict]:
+    """Read a JSONL file, raising on malformed lines or non-dict entries."""
+    items: list[dict] = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line_no, line in enumerate(f, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                raise error_cls(
+                    run_id, f"{file_label} line {line_no} is malformed JSON"
+                )
+            if not isinstance(obj, dict):
+                raise error_cls(
+                    run_id, f"{file_label} line {line_no} must be a JSON object"
+                )
+            items.append(obj)
+    return items
+
+
+def load_spans(trace_id: str, config: MaidaConfig) -> list[dict]:
+    """Read spans.jsonl for the trace and return a list of span dicts."""
+    path = _spans_path(trace_id, config)
+    if not path.is_file():
+        return []
+    return _read_jsonl_lenient(path, f"load_spans trace_id={trace_id}")
 
 
 def load_events(run_id: str, config: MaidaConfig) -> list[dict]:
@@ -225,46 +251,14 @@ def load_events(run_id: str, config: MaidaConfig) -> list[dict]:
     path = _legacy_run_dir(run_id, config) / EVENTS_JSONL
     if not path.is_file():
         return []
-    events: list[dict] = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line_no, line in enumerate(f, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                events.append(json.loads(line))
-            except json.JSONDecodeError as e:
-                logger.warning(
-                    "load_events: skipping corrupt JSONL line run_id=%s line=%s: %s",
-                    run_id,
-                    line_no,
-                    e,
-                )
-    return events
+    return _read_jsonl_lenient(path, f"load_events run_id={run_id}")
 
 
 def _load_legacy_events_jsonl(run_id: str, config: MaidaConfig) -> list[dict]:
     path = _legacy_run_dir(run_id, config) / EVENTS_JSONL
     if not path.is_file():
         return []
-    events: list[dict] = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line_no, line in enumerate(f, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                raise UnsupportedTraceFormatError(
-                    run_id, f"{EVENTS_JSONL} line {line_no} is malformed JSON"
-                )
-            if not isinstance(event, dict):
-                raise UnsupportedTraceFormatError(
-                    run_id, f"{EVENTS_JSONL} line {line_no} must be a JSON object"
-                )
-            events.append(event)
-    return events
+    return _read_jsonl_strict(path, run_id, EVENTS_JSONL, UnsupportedTraceFormatError)
 
 
 def _normalize_legacy_events(run_id: str, events: list[dict]) -> list[dict]:
@@ -389,8 +383,8 @@ def finalize_run(
     with open(path, "r", encoding="utf-8") as f:
         meta = json.load(f)
     ended_at = utc_now_iso_ms_z()
-    started_dt = _parse_iso_z(meta.get("started_at"))
-    ended_dt = _parse_iso_z(ended_at)
+    started_dt = parse_iso_z(meta.get("started_at"))
+    ended_dt = parse_iso_z(ended_at)
     duration_ms = None
     if started_dt and ended_dt:
         duration_ms = max(0, int((ended_dt - started_dt).total_seconds() * 1000))
@@ -438,14 +432,10 @@ def _trace_candidates(
         except (json.JSONDecodeError, OSError):
             continue
         started_str = meta.get("started_at")
-        started_dt = _parse_iso_z(started_str) if started_str else None
+        started_dt = parse_iso_z(started_str) if started_str else None
         candidates.append((started_dt, tid))
 
-    def sort_key(item: tuple[datetime | None, str]) -> tuple[bool, datetime]:
-        dt, _ = item
-        return (dt is None, dt or datetime.min.replace(tzinfo=timezone.utc))
-
-    candidates.sort(key=sort_key, reverse=True)
+    candidates.sort(key=_dt_sort_key, reverse=True)
     return candidates
 
 
@@ -817,32 +807,20 @@ def resolve_run_id(prefix: str, config: MaidaConfig) -> str:
         except (json.JSONDecodeError, OSError):
             continue
         started_str = meta.get("started_at")
-        started_dt = _parse_iso_z(started_str) if started_str else None
+        started_dt = parse_iso_z(started_str) if started_str else None
         candidates.append((started_dt, rid))
 
     if not candidates:
         raise FileNotFoundError(f"No run found matching '{prefix}'")
 
-    def sort_key(item: tuple[datetime | None, str]) -> tuple[bool, datetime]:
-        dt, _ = item
-        return (dt is None, dt or datetime.min.replace(tzinfo=timezone.utc))
-
-    candidates.sort(key=sort_key, reverse=True)
+    candidates.sort(key=_dt_sort_key, reverse=True)
     return candidates[0][1]
 
 
-def _parse_iso_z(s: str) -> datetime | None:
-    """Parse ISO8601 UTC timestamp with optional trailing Z."""
-    if not s or not isinstance(s, str):
-        return None
-    s = s.strip()
-    if not s:
-        return None
-    try:
-        normalized = s.replace("Z", "+00:00")
-        return datetime.fromisoformat(normalized)
-    except (ValueError, TypeError):
-        return None
+def _dt_sort_key(item: tuple[datetime | None, object]) -> tuple[bool, datetime]:
+    """Sort key for (datetime | None, ...) tuples: None last, newest first."""
+    dt = item[0]
+    return (dt is None, dt or datetime.min.replace(tzinfo=timezone.utc))
 
 
 def get_run_paths(trace_id: str, config: MaidaConfig) -> dict:

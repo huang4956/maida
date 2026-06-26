@@ -9,6 +9,7 @@ from typing import Any
 
 from maida.exceptions import GuardrailExceeded, _MaidaAbortSignal
 from maida.tracing import record_llm_call, record_tool_call
+from maida.integrations._abort import GuardrailAbortMixin
 from maida.integrations._error import MissingOptionalDependencyError
 
 
@@ -102,7 +103,7 @@ def _response_from_llm_result(response: Any) -> tuple[Any, Any]:
     return response_text, usage
 
 
-class LangChainCallbackHandler(BaseCallbackHandler):
+class LangChainCallbackHandler(GuardrailAbortMixin, BaseCallbackHandler):
     """
     LangChain callback handler that records LLM and tool calls to the active
     Maida run via record_llm_call and record_tool_call.
@@ -120,21 +121,10 @@ class LangChainCallbackHandler(BaseCallbackHandler):
         self._pending_llm: dict[str, dict[str, Any]] = {}
         self._pending_tool: dict[str, dict[str, Any]] = {}
         self._key_counter = 0
-        self._abort_exception: GuardrailExceeded | None = None
-
-    @property
-    def abort_exception(self) -> GuardrailExceeded | None:
-        """The guardrail exception if one fired during the last run, or None."""
-        return self._abort_exception
-
-    def raise_if_aborted(self) -> None:
-        """Re-raise the guardrail exception if one was captured during the last run."""
-        if self._abort_exception is not None:
-            raise self._abort_exception
 
     def reset(self) -> None:
         """Clear abort state so the handler can be reused for a new run."""
-        self._abort_exception = None
+        super().reset()
         self.raise_error = False
 
     def _key(self, run_id: Any = None, parent_run_id: Any = None, **kwargs: Any) -> str:

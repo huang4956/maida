@@ -1,7 +1,7 @@
 """Configuration for Maida: redaction, loop detection, guardrails, and data directory."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -145,78 +145,39 @@ def _guardrails_from_dict(data: dict[str, Any] | None) -> GuardrailParams:
 def _apply_env_to_guardrails(params: GuardrailParams) -> GuardrailParams:
     """Override guardrail params from environment variables."""
     if "MAIDA_STOP_ON_LOOP" in os.environ:
-        params = GuardrailParams(
+        params = replace(
+            params,
             stop_on_loop=os.environ["MAIDA_STOP_ON_LOOP"].strip().lower()
             in ("1", "true", "yes"),
-            stop_on_loop_min_repetitions=params.stop_on_loop_min_repetitions,
-            max_llm_calls=params.max_llm_calls,
-            max_tool_calls=params.max_tool_calls,
-            max_events=params.max_events,
-            max_duration_s=params.max_duration_s,
         )
     if "MAIDA_STOP_ON_LOOP_MIN_REPETITIONS" in os.environ:
         try:
             n = max(2, int(os.environ["MAIDA_STOP_ON_LOOP_MIN_REPETITIONS"]))
-            params = GuardrailParams(
-                stop_on_loop=params.stop_on_loop,
-                stop_on_loop_min_repetitions=n,
-                max_llm_calls=params.max_llm_calls,
-                max_tool_calls=params.max_tool_calls,
-                max_events=params.max_events,
-                max_duration_s=params.max_duration_s,
-            )
+            params = replace(params, stop_on_loop_min_repetitions=n)
         except ValueError:
             pass
     if "MAIDA_MAX_LLM_CALLS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_LLM_CALLS"]))
-            params = GuardrailParams(
-                stop_on_loop=params.stop_on_loop,
-                stop_on_loop_min_repetitions=params.stop_on_loop_min_repetitions,
-                max_llm_calls=n,
-                max_tool_calls=params.max_tool_calls,
-                max_events=params.max_events,
-                max_duration_s=params.max_duration_s,
-            )
+            params = replace(params, max_llm_calls=n)
         except ValueError:
             pass
     if "MAIDA_MAX_TOOL_CALLS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_TOOL_CALLS"]))
-            params = GuardrailParams(
-                stop_on_loop=params.stop_on_loop,
-                stop_on_loop_min_repetitions=params.stop_on_loop_min_repetitions,
-                max_llm_calls=params.max_llm_calls,
-                max_tool_calls=n,
-                max_events=params.max_events,
-                max_duration_s=params.max_duration_s,
-            )
+            params = replace(params, max_tool_calls=n)
         except ValueError:
             pass
     if "MAIDA_MAX_EVENTS" in os.environ:
         try:
             n = max(0, int(os.environ["MAIDA_MAX_EVENTS"]))
-            params = GuardrailParams(
-                stop_on_loop=params.stop_on_loop,
-                stop_on_loop_min_repetitions=params.stop_on_loop_min_repetitions,
-                max_llm_calls=params.max_llm_calls,
-                max_tool_calls=params.max_tool_calls,
-                max_events=n,
-                max_duration_s=params.max_duration_s,
-            )
+            params = replace(params, max_events=n)
         except ValueError:
             pass
     if "MAIDA_MAX_DURATION_S" in os.environ:
         try:
             n = max(0.0, float(os.environ["MAIDA_MAX_DURATION_S"]))
-            params = GuardrailParams(
-                stop_on_loop=params.stop_on_loop,
-                stop_on_loop_min_repetitions=params.stop_on_loop_min_repetitions,
-                max_llm_calls=params.max_llm_calls,
-                max_tool_calls=params.max_tool_calls,
-                max_events=params.max_events,
-                max_duration_s=n,
-            )
+            params = replace(params, max_duration_s=n)
         except ValueError:
             pass
     return params
